@@ -8,8 +8,6 @@ window.ClientesPage = class ClientesPage {
   constructor() {
     // ✅ STATELESS: Nenhum array persistente de entidade
     this.clienteEditando = null;      // UI state legítimo (modal)
-    this.clienteIdAnamnese = null;     // UI state legítimo (contexto)
-    this.anamneseEditando = null;      // UI state legítimo (form)
   }
 
   // ================================
@@ -57,15 +55,6 @@ window.ClientesPage = class ClientesPage {
     
     // Configurar formatação automática de telefone
     this.setupPhoneFormatting();
-    
-    // Event listener para o checkbox de menor idade (apenas uma vez)
-    const menorIdadeCheckbox = document.getElementById('anamneseMenorIdade');
-    if (menorIdadeCheckbox) {
-      menorIdadeCheckbox.addEventListener('change', () => {
-        this.toggleResponsavelFields();
-      });
-      console.log('🔍 Listener do checkbox menor idade configurado');
-    }
 
     // Event listener para o botão Novo Cliente
     const btnNovoCliente = document.getElementById('btnNovoCliente');
@@ -113,37 +102,11 @@ window.ClientesPage = class ClientesPage {
       });
     }
 
-    // Event listener para fechar modal de anamnese
-    const btnFecharModalAnamnese = document.getElementById('btnFecharModalAnamnese');
-    if (btnFecharModalAnamnese) {
-      btnFecharModalAnamnese.addEventListener('click', () => {
-        this.hideModal('modalAnamnese');
-      });
-    }
-
-    // Fechar modal de anamnese clicando fora
-    const modalAnamnese = document.getElementById('modalAnamnese');
-    if (modalAnamnese) {
-      modalAnamnese.addEventListener('click', (e) => {
-        if (e.target === modalAnamnese) {
-          this.hideModal('modalAnamnese');
-        }
-      });
-    }
-
     // Event listener para o botão Salvar do modal de cliente
     const btnSalvar = document.getElementById('btnSalvar');
     if (btnSalvar) {
       btnSalvar.addEventListener('click', () => {
         this.saveCliente();
-      });
-    }
-
-    // Event listener para o botão Salvar do modal de anamnese
-    const btnSalvarAnamnese = document.getElementById('btnSalvarAnamnese');
-    if (btnSalvarAnamnese) {
-      btnSalvarAnamnese.addEventListener('click', () => {
-        this.saveAnamnese();
       });
     }
   }
@@ -198,39 +161,13 @@ window.ClientesPage = class ClientesPage {
         showAlert('Cliente atualizado com sucesso', 'success');
       } else {
         // Criar novo cliente
-        const novoCliente = await window.services.clientes.create(clienteData);
-        
+        await window.services.clientes.create(clienteData);
+
         // Mostrar mensagem de sucesso ANTES de fechar o modal
         showAlert('Cadastro realizado com sucesso', 'success');
-        
+
         // Aguardar um pouco para o usuário ver a mensagem
         await new Promise(resolve => setTimeout(resolve, 1500));
-        
-        // Simular clique no botão do link após criar novo cliente
-        console.log('🔗 Simulando clique no botão do link para novo cliente:', novoCliente);
-        
-        // Corrigir: novoCliente pode vir como array, pegar o primeiro elemento
-        const clienteCriado = Array.isArray(novoCliente) ? novoCliente[0] : novoCliente;
-        
-        if (clienteCriado && clienteCriado.ficha_token) {
-          // Salvar referência ao this para usar no setTimeout
-          const self = this;
-          
-          // Pequeno delay para o alerta ser mostrado primeiro
-          setTimeout(() => {
-            console.log('🔗 Timeout executado, preparando link...');
-            const fichaLink = `${window.location.origin}/anamnese.html?token=${clienteCriado.ficha_token}`;
-            console.log('🔗 Link gerado:', fichaLink);
-            console.log('🔗 Chamando copyFichaLink para:', clienteCriado.nome);
-            
-            // Usar a referência salva em vez de this
-            self.copyFichaLink(fichaLink, clienteCriado.nome);
-          }, 1000); // 1 segundo de delay
-        } else {
-          console.log('🔗 Cliente ou token não encontrado:', clienteCriado);
-          console.log('🔗 Tipo de novoCliente:', typeof novoCliente);
-          console.log('🔗 É array?', Array.isArray(novoCliente));
-        }
       }
 
       // Fechar modal e recarregar lista
@@ -355,15 +292,11 @@ window.ClientesPage = class ClientesPage {
     // Usar for...of em vez de forEach para esperar as promises assíncronas
     for (const cliente of clientes) {
       const tr = document.createElement('tr');
-      
-      // Gerar link da ficha de anamnese
-      const fichaLink = cliente.ficha_token ? 
-        `${window.location.origin}/anamnese.html?token=${cliente.ficha_token}` : null;
-      
+
       // Obter dados de atendimentos
       const proximoAtendimento = await this.getProximoAtendimento(cliente.id);
       const ultimoAtendimento = await this.getUltimoAtendimento(cliente.id);
-      
+
       tr.innerHTML = `
         <td>
           <div class="client-name">
@@ -376,14 +309,6 @@ window.ClientesPage = class ClientesPage {
         <td>${cliente.observacoes || '-'}</td>
         <td>
           <div class="table-actions">
-            <button class="btn btn-sm btn-primary" onclick="event.stopPropagation(); window.clientesPage.openAnamnese(${cliente.id}, '${cliente.nome}')" title="Ficha de Anamnese">
-              <span class="btn-icon"><i data-lucide="file-text"></i></span>
-            </button>
-            ${fichaLink ? `
-              <button class="btn btn-sm btn-secondary" onclick="event.stopPropagation(); window.clientesPage.copyFichaLink('${fichaLink}', '${cliente.nome}')" title="Copiar link da ficha">
-                <span class="btn-icon"><i data-lucide="link"></i></span>
-              </button>
-            ` : ''}
             <button class="btn btn-sm btn-info" onclick="event.stopPropagation(); window.clientesPage.showHistorico(${cliente.id}, '${cliente.nome}')" title="Histórico do Cliente">
               <span class="btn-icon"><i data-lucide="calendar"></i></span>
             </button>
@@ -394,9 +319,9 @@ window.ClientesPage = class ClientesPage {
         </td>
       `;
       
-      // Adicionar event listener para clicar na linha e abrir ficha
+      // Adicionar event listener para clicar na linha e abrir edição
       tr.addEventListener('click', (e) => {
-        // Não abrir ficha se clicou em um botão/ícone/área de ações (SVG do Lucide pode ser e.target)
+        // Não abrir edição se clicou em um botão/ícone/área de ações (SVG do Lucide pode ser e.target)
         if (e.target.closest('button, [onclick], .btn, .btn-icon, .table-actions, a, svg, i, [data-lucide]')) {
           return;
         }
@@ -482,451 +407,6 @@ window.ClientesPage = class ClientesPage {
     }
   }
 
-  // Copiar link da ficha de anamnese
-  copyFichaLink(link, clienteNome) {
-    console.log('📎 copyFichaLink chamado!');
-    console.log('📎 Link:', link);
-    console.log('📎 Cliente:', clienteNome);
-    console.log('📎 Iniciando criação do modal...');
-    
-    // Remover modal existente se houver
-    const existingModal = document.getElementById('modalLinkFicha');
-    if (existingModal) {
-      console.log('📎 Removendo modal existente...');
-      existingModal.remove();
-    }
-    
-    // Criar modal profissional com link
-    const modalHtml = `
-      <div id="modalLinkFicha" class="modal" style="display: flex; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 9999; align-items: center; justify-content: center;">
-        <div class="modal-content" style="position: relative; background: white; border-radius: 8px; max-width: 500px; width: 90%; box-shadow: 0 10px 30px rgba(0,0,0,0.3);">
-          <div class="modal-header" style="padding: 20px; border-bottom: 1px solid #eee; display: flex; justify-content: space-between; align-items: center;">
-            <h3 style="margin: 0; color: #333;">Link da Ficha de Anamnese</h3>
-            <button type="button" class="btn-close" onclick="window.clientesPage.fecharModalLink()" style="background: none; border: none; font-size: 24px; cursor: pointer; color: #666;">&times;</button>
-          </div>
-          <div class="modal-body" style="padding: 20px;">
-            <p style="margin-bottom: 15px; color: #333;">Compartilhe este link com <strong>${clienteNome}</strong> para que ele possa preencher a ficha de anamnese:</p>
-            <div class="form-group" style="margin-bottom: 15px;">
-              <div class="input-group" style="display: flex; gap: 10px;">
-                <input type="text" id="linkFichaInput" class="form-control" value="${link}" readonly style="flex: 1; padding: 10px; border: 1px solid #ddd; border-radius: 4px; font-family: monospace; font-size: 12px; background: #f8f9fa;">
-                <button type="button" id="btnCopiarLink" class="btn btn-primary" onclick="window.clientesPage.copiarLinkManual()" style="padding: 10px 15px; background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer; white-space: nowrap;">
-                  <span class="btn-icon"><i data-lucide="copy"></i></span>
-                  Copiar
-                </button>
-              </div>
-            </div>
-            <p class="text-muted" style="margin: 0; color: #666; font-size: 14px;">
-              <small>O cliente pode acessar este link em qualquer dispositivo para preencher sua ficha de anamnese.</small>
-            </p>
-          </div>
-          <div class="modal-footer" style="padding: 20px; border-top: 1px solid #eee; text-align: right;">
-            <button type="button" class="btn btn-secondary" onclick="window.clientesPage.fecharModalLink()" style="padding: 8px 16px; background: #6c757d; color: white; border: none; border-radius: 4px; cursor: pointer;">
-              Fechar
-            </button>
-          </div>
-        </div>
-      </div>
-    `;
-    
-    console.log('📎 Modal HTML criado, adicionando ao DOM...');
-    
-    // Adicionar modal ao corpo da página
-    document.body.insertAdjacentHTML('beforeend', modalHtml);
-    document.body.style.overflow = 'hidden';
-    
-    // Inicializar ícones Lucide no modal recém-injetado
-    if (window.lucide) window.lucide.createIcons();
-    
-    console.log('📎 Modal adicionado ao DOM');
-    
-    // Selecionar automaticamente o texto do input
-    setTimeout(() => {
-      const linkInput = document.getElementById('linkFichaInput');
-      if (linkInput) {
-        linkInput.select();
-        linkInput.focus();
-        console.log('📎 Input selecionado e focado:', linkInput);
-      } else {
-        console.error('📎 Input não encontrado!');
-      }
-    }, 100);
-    
-    console.log('📎 copyFichaLink concluído com sucesso!');
-  }
-
-  fecharModalLink() {
-    const modal = document.getElementById('modalLinkFicha');
-    if (modal) {
-      modal.remove();
-      document.body.style.overflow = 'auto';
-    }
-  }
-
-  async copiarLinkManual() {
-    try {
-      const input = document.getElementById('linkFichaInput');
-      const button = document.getElementById('btnCopiarLink');
-      
-      if (input && button) {
-        // Copiar para área de transferência
-        await navigator.clipboard.writeText(input.value);
-        
-        // Mudar texto do botão temporariamente
-        const textoOriginal = button.innerHTML;
-        button.innerHTML = '<span class="btn-icon"><i data-lucide="check"></i></span> Copiado!';
-        button.style.background = '#28a745';
-        if (window.lucide) window.lucide.createIcons();
-        
-        // Restaurar texto original após 2 segundos
-        setTimeout(() => {
-          button.innerHTML = textoOriginal;
-          button.style.background = '#007bff';
-        }, 2000);
-        
-        console.log('📎 Link copiado com sucesso');
-      }
-    } catch (error) {
-      console.error('❌ Erro ao copiar link:', error);
-      // Fallback: selecionar texto para cópia manual
-      const input = document.getElementById('linkFichaInput');
-      if (input) {
-        input.select();
-        alert('Selecione o texto e copie manualmente (Ctrl+C)');
-      }
-    }
-  }
-
-  async openAnamnese(clienteId, clienteNome) {
-    try {
-      console.log("🔍 Abrindo anamnese do cliente:", clienteId);
-      
-      // Limpar formulário
-      this.clearForm('modalAnamnese');
-      
-      // Carregar dados do cliente e ficha existente
-      await this.loadClienteForAnamnese(clienteId);
-      
-      // Configurar modal para edição
-      await this.setupModalAnamnese(clienteId, clienteNome, false);
-      
-      // Abrir modal
-      this.showModal('modalAnamnese');
-      
-    } catch (error) {
-      console.error('❌ Erro ao abrir anamnese:', error);
-      showAlert('Erro ao abrir ficha de anamnese', 'error');
-    }
-  }
-
-  async openAnamneseView(clienteId, clienteNome) {
-    try {
-      console.log("👁️ Abrindo anamnese do cliente em modo visualização:", clienteId);
-      
-      // Limpar formulário
-      this.clearForm('modalAnamnese');
-      
-      // Carregar dados do cliente e ficha existente
-      await this.loadClienteForAnamnese(clienteId);
-      
-      // Configurar modal para visualização (readonly)
-      await this.setupModalAnamnese(clienteId, clienteNome, true);
-      
-      // Abrir modal
-      this.showModal('modalAnamnese');
-      
-    } catch (error) {
-      console.error('❌ Erro ao abrir anamnese em visualização:', error);
-      showAlert('Erro ao abrir ficha de anamnese', 'error');
-    }
-  }
-
-  async loadClienteForAnamnese(clienteId) {
-    try {
-      console.log('🔍 Carregando dados para anamnese do cliente:', clienteId);
-      
-      // Primeiro, carregar serviços e cliente direto do DataCore
-      const servicos = await window.services.servicos.list();
-      const clientes = await window.services.clientes.list();
-      const cliente = clientes.find(c => c.id === clienteId);
-      if (!cliente) {
-        throw new Error('Cliente não encontrado');
-      }
-      
-      // Carregar ficha de anamnese existente
-      const { data: anamneseData, error: anamneseError } = await window.supabaseClient
-        .from('anamnese_clientes')
-        .select('*')
-        .eq('cliente_id', clienteId)
-        .maybeSingle();
-      
-      if (anamneseError && anamneseError.code !== 'PGRST116') {
-        console.error('Erro ao carregar anamnese:', anamneseError);
-        throw anamneseError;
-      }
-      
-      // Se existe ficha, preencher formulário
-      if (anamneseData) {
-        console.log('📋 Ficha existente encontrada:', anamneseData);
-        this.populateAnamneseForm(anamneseData);
-        this.anamneseEditando = anamneseData;
-      } else {
-        console.log('📝 Nenhuma ficha encontrada, formulário limpo');
-        this.anamneseEditando = null;
-      }
-      
-      return { cliente, anamnese: anamneseData };
-      
-    } catch (error) {
-      console.error('❌ Erro ao carregar dados para anamnese:', error);
-      throw error;
-    }
-  }
-
-  async setupModalAnamnese(clienteId, clienteNome, isViewMode = false) {
-    this.clienteIdAnamnese = clienteId;
-    
-    // Configurar título do modal
-    if (isViewMode) {
-      document.getElementById('modalAnamneseTitulo').textContent = `Ficha de Anamnese - ${clienteNome}`;
-      document.getElementById('btnSalvarAnamnese').style.display = 'none';
-    } else {
-      document.getElementById('modalAnamneseTitulo').textContent = `Editar Ficha - ${clienteNome}`;
-      document.getElementById('btnSalvarAnamnese').style.display = 'inline-block';
-    }
-    
-    // Configurar campos como readonly se for modo de visualização
-    const fields = [
-      'anamneseNomeCompleto', 'anamneseIdade', 'anamneseOcupacao', 'anamneseIndicacao',
-      'anamneseEndereco', 'anamneseCEP', 'anamneseCPF', 'anamneseContatoWhatsApp',
-      'anamneseMenorIdade', 'anamneseResponsavel', 'anamneseContatoResponsavel',
-      'anamneseGestacao', 'anamneseDiabetes', 'anamneseRoeUnhas', 'anamneseUnhaEncravada', 'anamneseAlergia',
-      'anamneseCuticula', 'anamneseMicose', 'anamneseUsaMedicamento',
-      'anamneseMedicamentos', 'anamneseAtividadeFisica', 'anamnesePiscinaPraia',
-      'anamneseServico', 'anamneseAutorizacao'
-    ];
-
-    fields.forEach(fieldId => {
-      const element = document.getElementById(fieldId);
-      if (element) {
-        if (isViewMode) {
-          element.readOnly = true;
-          element.disabled = element.type === 'checkbox';
-          element.classList.add('readonly');
-        } else {
-          element.readOnly = false;
-          element.disabled = false;
-          element.classList.remove('readonly');
-        }
-      }
-    });
-    
-    // Configurar visibilidade dos campos do responsável (apenas uma vez)
-    this.toggleResponsavelFields();
-  }
-
-  // Controlar visibilidade dos campos do responsável
-  toggleResponsavelFields() {
-    const menorIdadeCheckbox = document.getElementById('anamneseMenorIdade');
-    const responsavelRow = document.getElementById('rowResponsavel');
-    
-    if (menorIdadeCheckbox && responsavelRow) {
-      if (menorIdadeCheckbox.checked) {
-        responsavelRow.style.display = 'flex';
-        console.log('🔍 Mostrando campos do responsável');
-      } else {
-        responsavelRow.style.display = 'none';
-        console.log('🔍 Escondendo campos do responsável');
-      }
-    }
-  }
-
-  createNewAnamnese(clienteId, clienteNome) {
-    this.clienteIdAnamnese = clienteId;
-    this.anamneseEditando = null;
-    
-    // Limpar formulário
-    this.clearAnamneseForm();
-    
-    // Configurar modal
-    document.getElementById('modalAnamneseTitulo').textContent = `Nova Ficha - ${clienteNome}`;
-    document.getElementById('btnSalvarAnamnese').innerHTML = '<span class="btn-icon"><i data-lucide="clipboard-list"></i></span> Criar Ficha';
-    
-    // Re-inicializar ícones Lucide
-    if (window.lucide) window.lucide.createIcons();
-    
-    // Configurar permissões
-    this.setupAnamnesePermissions();
-    
-    // Abrir modal
-    this.showModal('modalAnamnese');
-  }
-
-  editAnamnese(anamnese, clienteNome) {
-    this.clienteIdAnamnese = anamnese.cliente_id;
-    this.anamneseEditando = anamnese;
-    
-    // Preencher formulário
-    this.populateAnamneseForm(anamnese);
-    
-    // Configurar modal
-    document.getElementById('modalAnamneseTitulo').textContent = `Editar Ficha - ${clienteNome}`;
-    document.getElementById('btnSalvarAnamnese').innerHTML = '<span class="btn-icon"><i data-lucide="clipboard-list"></i></span> Atualizar Ficha';
-    
-    // Re-inicializar ícones Lucide
-    if (window.lucide) window.lucide.createIcons();
-    
-    // Configurar permissões
-    this.setupAnamnesePermissions();
-    
-    // Abrir modal
-    this.showModal('modalAnamnese');
-  }
-
-  async setupAnamnesePermissions() {
-    // ⚠️  ATUALIZADO (CICLO 1.2.3): Usa authFSM diretamente — AuthStore removido do runtime
-    const fsmState = window.authFSM?.getState?.();
-    const user = fsmState?.session?.user;
-    
-    if (!user) {
-      console.error('Usuário não autenticado (FSM)');
-      return;
-    }
-
-    const { data: profile } = await window.supabaseClient
-      .from('profiles')
-      .select('*')
-      .eq('id', user.id)
-      .single();
-    
-    const isAdmin = profile?.role === 'admin';
-    const restrictedFields = document.querySelectorAll('[data-restricted="true"]');
-    
-    restrictedFields.forEach(field => {
-      if (isAdmin) {
-        field.disabled = false;
-      } else {
-        field.disabled = true;
-      }
-    });
-  }
-
-  // ✅ STATELESS: Retorna serviços direto do DataCore (não armazena em this)
-  async loadServicos() {
-    try {
-      console.log('🔄 Carregando serviços para o formulário admin...');
-      
-      // ✅ STATELESS: Usar services (que usa DataCore) em vez de supabaseClient direto
-      const servicos = await window.services.servicos.list();
-      
-      console.log('✅ Serviços carregados:', servicos.length);
-      
-      // Adicionar serviços ao select
-      const selectServico = document.getElementById('servico');
-      if (selectServico) {
-        selectServico.innerHTML = '<option value="">Selecione um serviço</option>';
-        servicos.filter(s => s.ativo).forEach(servico => {
-          const option = document.createElement('option');
-          option.value = servico.nome;
-          option.textContent = servico.nome;
-          selectServico.appendChild(option);
-        });
-      }
-      
-      return servicos;
-    } catch (error) {
-      console.error('Erro ao carregar serviços:', error);
-      return await this.loadDefaultServicos();
-    }
-  }
-
-  // ✅ STATELESS: Retorna serviços padrão (não armazena em this)
-  async loadDefaultServicos() {
-    console.log('🔄 Carregando serviços padrão...');
-    // Retornar array vazio - método simplificado para stateless
-    return [];
-  }
-
-  populateAnamneseForm(anamnese) {
-    console.log('🔍 Preenchendo formulário com dados:', anamnese);
-    
-    // Mapeamento explícito para garantir que todos os campos sejam preenchidos
-    const fieldMapping = {
-      'anamneseNomeCompleto': 'nome_completo',
-      'anamneseIdade': 'idade',
-      'anamneseOcupacao': 'ocupacao',
-      'anamneseIndicacao': 'indicacao',
-      'anamneseEndereco': 'endereco',
-      'anamneseCEP': 'cep',
-      'anamneseCPF': 'cpf',
-      'anamneseContatoWhatsApp': 'contato_whatsapp',
-      'anamneseMenorIdade': 'menor_idade',
-      'anamneseResponsavel': 'responsavel',
-      'anamneseContatoResponsavel': 'contato_responsavel',
-      'anamneseGestacao': 'gestante',
-      'anamneseDiabetes': 'diabetes',
-      'anamneseRoeUnhas': 'roe_unhas',
-      'anamneseUnhaEncravada': 'unha_encravada',
-      'anamneseAlergia': 'alergia_esmalte',
-      'anamneseCuticula': 'retira_cuticula',
-      'anamneseMicose': 'micose_fungo',
-      'anamneseUsaMedicamento': 'usa_medicamento',
-      'anamneseMedicamentos': 'medicamentos',
-      'anamneseAtividadeFisica': 'atividade_fisica',
-      'anamnesePiscinaPraia': 'piscina_praia',
-      'anamneseServico': 'servico_escolhido',
-      'anamneseAutorizacao': 'autorizacao_procedimento'
-    };
-
-    // Preencher cada campo usando o mapeamento explícito
-    Object.entries(fieldMapping).forEach(([fieldId, dbField]) => {
-      const element = document.getElementById(fieldId);
-      if (element) {
-        const value = anamnese[dbField];
-        
-        // Tratamento especial para o campo serviço (select)
-        if (fieldId === 'anamneseServico' && element.tagName === 'SELECT') {
-          if (value && value !== null && value !== undefined && value !== '') {
-            // Esperar um pouco para garantir que as opções foram carregadas
-            setTimeout(() => {
-              let found = false;
-              for (let i = 0; i < element.options.length; i++) {
-                if (element.options[i].value === value || element.options[i].text === value) {
-                  element.selectedIndex = i;
-                  found = true;
-                  break;
-                }
-              }
-              
-              if (!found) {
-                console.warn('Serviço não encontrado:', value);
-              }
-              
-              // Forçar atualização visual do select
-              element.dispatchEvent(new Event('change'));
-            }, 200);
-          }
-        } else {
-          // Preencher outros campos normalmente
-          console.log(`🔍 Campo ${fieldId} (${dbField}):`, value);
-          
-          if (element.type === 'checkbox') {
-            element.checked = value || false;
-          } else {
-            element.value = value || '';
-          }
-        }
-      } else {
-        console.warn(`⚠️ Elemento não encontrado: ${fieldId}`);
-      }
-    });
-  }
-
-  clearAnamneseForm() {
-    const form = document.getElementById('formAnamnese');
-    if (form) {
-      form.reset();
-    }
-  }
 
   showModal(modalId) {
     const modal = document.getElementById(modalId);
@@ -938,6 +418,7 @@ window.ClientesPage = class ClientesPage {
     }
   }
 
+
   hideModal(modalId) {
     const modal = document.getElementById(modalId);
     if (modal) {
@@ -947,6 +428,7 @@ window.ClientesPage = class ClientesPage {
       console.error(`Modal #${modalId} não encontrado`);
     }
   }
+
 
   async confirmDelete(clienteNome) {
     console.log('🗑️ Confirmar exclusão:', clienteNome);
@@ -971,6 +453,7 @@ window.ClientesPage = class ClientesPage {
     }
   }
 
+
   fecharModalConfirmacao() {
     const modal = document.getElementById('modalConfirmarExclusao');
     if (modal) {
@@ -978,6 +461,7 @@ window.ClientesPage = class ClientesPage {
       document.body.style.overflow = 'auto';
     }
   }
+
 
   async executarExclusao(clienteId) {
     try {
@@ -1010,7 +494,7 @@ window.ClientesPage = class ClientesPage {
     }
   }
 
-  // Mostrar histórico do cliente
+
   async showHistorico(clienteId, clienteNome) {
     try {
       console.log('📋 Carregando histórico do cliente:', clienteId);
@@ -1047,6 +531,7 @@ window.ClientesPage = class ClientesPage {
       showAlert('Erro ao carregar histórico', 'error');
     }
   }
+
 
   async renderHistoricoModal(historico, clienteNome) {
     // Atualizar informações do cliente
@@ -1154,162 +639,6 @@ window.ClientesPage = class ClientesPage {
       };
     }
   }
-
-  // Carregar histórico de agendamentos
-  async carregarHistoricoAgendamentos(clienteId) {
-    try {
-      const data = await window.services.agendamentos.listByCliente(clienteId);
-      
-      const tabelaHistorico = document.getElementById('tabelaHistorico');
-      if (tabelaHistorico) {
-        if (data && data.length > 0) {
-          // Carregar serviços e profissionais para lookup
-          const [servicos, profissionais] = await Promise.all([
-            window.services.servicos.list(),
-            window.services.profissionais.list()
-          ]);
-          
-          const servicosPorId = Object.fromEntries(servicos.map(s => [s.id, s]));
-          const profissionaisPorId = Object.fromEntries(profissionais.map(p => [p.id, p]));
-          
-          tabelaHistorico.innerHTML = `
-            <table class="modern-table">
-              <thead>
-                <tr>
-                  <th>Data</th>
-                  <th>Serviço</th>
-                  <th>Profissional</th>
-                  <th>Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${data.map(agendamento => {
-                  const dataAgendamento = new Date(agendamento.data_inicio);
-                  const dataFormatada = dataAgendamento.toLocaleDateString('pt-BR');
-                  const horaFormatada = dataAgendamento.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-                  
-                  // Buscar nome do serviço
-                  const servico = servicosPorId[agendamento.servico_id];
-                  const servicoNome = servico ? servico.nome : 'Serviço não encontrado';
-                  
-                  // Buscar nome do profissional
-                  const profissional = profissionaisPorId[agendamento.profissional_id];
-                  const profissionalNome = profissional ? profissional.nome : 'Profissional não encontrado';
-                  
-                  return `
-                    <tr>
-                      <td>${dataFormatada} ${horaFormatada}</td>
-                      <td>${servicoNome}</td>
-                      <td>${profissionalNome}</td>
-                      <td><span class="badge badge-primary">${agendamento.status || 'Agendado'}</span></td>
-                    </tr>
-                  `;
-                }).join('')}
-              </tbody>
-            </table>
-          `;
-        } else {
-          tabelaHistorico.innerHTML = '<p>Nenhum agendamento encontrado.</p>';
-        }
-      }
-    } catch (error) {
-      console.error('Erro ao carregar histórico:', error);
-      const tabelaHistorico = document.getElementById('tabelaHistorico');
-      if (tabelaHistorico) {
-        tabelaHistorico.innerHTML = '<p>Erro ao carregar histórico.</p>';
-      }
-    }
-  }
-
-  async saveAnamnese() {
-    try {
-      console.log('💾 Salvando anamnese...');
-      
-      // Coletar dados do formulário
-      const anamneseData = {
-        nome_completo: document.getElementById('anamneseNomeCompleto')?.value || '',
-        idade: document.getElementById('anamneseIdade')?.value || '',
-        ocupacao: document.getElementById('anamneseOcupacao')?.value || '',
-        indicacao: document.getElementById('anamneseIndicacao')?.value || '',
-        endereco: document.getElementById('anamneseEndereco')?.value || '',
-        cep: document.getElementById('anamneseCEP')?.value || '',
-        cpf: document.getElementById('anamneseCPF')?.value || '',
-        contato_whatsapp: document.getElementById('anamneseContatoWhatsApp')?.value || '',
-        menor_idade: document.getElementById('anamneseMenorIdade')?.value || '',
-        responsavel: document.getElementById('anamneseResponsavel')?.value || '',
-        contato_responsavel: document.getElementById('anamneseContatoResponsavel')?.value || '',
-        gestante: document.getElementById('anamneseGestacao')?.checked || false,
-        diabetes: document.getElementById('anamneseDiabetes')?.checked || false,
-        roe_unhas: document.getElementById('anamneseRoeUnhas')?.checked || false,
-        unha_encravada: document.getElementById('anamneseUnhaEncravada')?.checked || false,
-        alergia_esmalte: document.getElementById('anamneseAlergia')?.checked || false,
-        retira_cuticula: document.getElementById('anamneseCuticula')?.checked || false,
-        micose_fungo: document.getElementById('anamneseMicose')?.checked || false,
-        usa_medicamento: document.getElementById('anamneseUsaMedicamento')?.checked || false,
-        medicamentos: document.getElementById('anamneseMedicamentos')?.value || '',
-        atividade_fisica: document.getElementById('anamneseAtividadeFisica')?.checked || false,
-        piscina_praia: document.getElementById('anamnesePiscinaPraia')?.checked || false,
-        servico_escolhido: document.getElementById('anamneseServico')?.value || '',
-        autorizacao_procedimento: document.getElementById('anamneseAutorizacao')?.checked || false
-      };
-
-      // Validação do WhatsApp
-      if (anamneseData.contato_whatsapp && !this.isValidPhone(anamneseData.contato_whatsapp)) {
-        showAlert('WhatsApp inválido. Use o formato (DDD) 00000-0000', 'error');
-        return;
-      }
-
-      // Obter ID do cliente atual
-      const clienteNome = document.getElementById('modalAnamneseTitulo')?.textContent?.match(/Ficha de Anamnese - (.+)/)?.[1] || '';
-      // ✅ STATELESS: Buscar cliente direto do DataCore
-      const clientes = await window.services.clientes.list();
-      const cliente = clientes.find(c => c.nome === clienteNome);
-      
-      if (!cliente) {
-        showAlert('Cliente não encontrado', 'error');
-        return;
-      }
-
-      // Salvar no Supabase usando client OFICIAL
-      const { data, error } = await window.supabaseClient
-        .from('anamnese')
-        .upsert({
-          ...anamneseData,
-          cliente_id: cliente.id,
-          created_at: new Date().toISOString()
-        })
-        .select()
-        .single();
-
-      if (error) {
-        console.error('Erro ao salvar anamnese:', error);
-        showAlert('Erro ao salvar ficha de anamnese', 'error');
-        return;
-      }
-
-      console.log('✅ Anamnese salva com sucesso:', data);
-      showAlert('Ficha de anamnese salva com sucesso', 'success');
-
-      // Fechar modal
-      this.hideModal('modalAnamnese');
-
-    } catch (error) {
-      console.error('Erro ao salvar anamnese:', error);
-      showAlert('Erro ao salvar ficha de anamnese', 'error');
-    }
-  }
-
-  isValidPhone(phone) {
-    // Aceita ambos os formatos: (DD) XXXX-XXXX (14 chars) ou (DDD) XXXXX-XXXX (15 chars)
-    const phoneRegex = /^\(\d{2}\) \d{4,5}-\d{4}$/;
-    const isValid = phoneRegex.test(phone);
-    
-    // Verificar se tem exatamente 14 ou 15 caracteres (incluindo espaço)
-    const hasCorrectLength = phone.length === 14 || phone.length === 15;
-    
-    return isValid && hasCorrectLength;
-  }
-
   // Obter classe do badge baseado no status
   getStatusBadgeClass(status) {
     switch (status) {
@@ -1354,37 +683,6 @@ window.ClientesPage = class ClientesPage {
       console.log('✅ Formatação automática de telefone (cliente) configurada');
     }
 
-    // Configurar formatação para WhatsApp da anamnese
-    const whatsappAnamneseInput = document.getElementById('contatoWhatsApp');
-    if (whatsappAnamneseInput) {
-      whatsappAnamneseInput.addEventListener('input', (e) => {
-        // Remover todos os caracteres não numéricos
-        let digits = e.target.value.replace(/\D/g, '');
-        
-        // Formatar para celular (11 dígitos): (DDD) XXXXX-XXXX
-        // Formatar para fixo (10 dígitos): (DD) XXXX-XXXX
-        if (digits.length === 0) {
-          e.target.value = '';
-        } else if (digits.length <= 2) {
-          e.target.value = `(${digits}`;
-        } else if (digits.length <= 6) {
-          e.target.value = `(${digits.slice(0, 2)}) ${digits.slice(2)}`;
-        } else if (digits.length === 7) {
-          // Início do hífen no formato fixo
-          e.target.value = `(${digits.slice(0, 2)}) ${digits.slice(2, 6)}-${digits.slice(6)}`;
-        } else if (digits.length <= 10) {
-          // Formato fixo: (DD) XXXX-XXXX
-          e.target.value = `(${digits.slice(0, 2)}) ${digits.slice(2, 6)}-${digits.slice(6, 10)}`;
-        } else if (digits.length === 11) {
-          // Formato celular: (DD) XXXXX-XXXX
-          e.target.value = `(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7, 11)}`;
-        } else {
-          // Limitar a 11 dígitos
-          e.target.value = `(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7, 11)}`;
-        }
-      });
-      console.log('✅ Formatação automática de WhatsApp (anamnese) configurada');
-    }
   }
 }
 

@@ -125,29 +125,13 @@ Deno.serve(async (req) => {
       .delete()
       .eq("empresa_id", empresa_id)
 
-    // 🗑️ PASSO 6: Buscar todos os clientes da empresa
-    const { data: clientes } = await admin
-      .from("clientes")
-      .select("id")
-      .eq("empresa_id", empresa_id)
-
-    const clienteIds = clientes?.map(c => c.id) || []
-
-    // 🗑️ PASSO 7: Deletar anamnese_clientes
-    if (clienteIds.length > 0) {
-      await admin
-        .from("anamnese_clientes")
-        .delete()
-        .in("cliente_id", clienteIds)
-    }
-
-    // 🗑️ PASSO 8: Deletar clientes
+    // 🗑️ PASSO 6: Deletar clientes
     await admin
       .from("clientes")
       .delete()
       .eq("empresa_id", empresa_id)
 
-    // 🗑️ PASSO 9: Buscar profiles para deletar auth.users depois
+    // 🗑️ PASSO 7: Buscar profiles para deletar auth.users depois
     const { data: profiles } = await admin
       .from("profiles")
       .select("id")
@@ -155,19 +139,19 @@ Deno.serve(async (req) => {
 
     const profileIds = profiles?.map(p => p.id) || []
 
-    // 🗑️ PASSO 10: Deletar servicos da empresa
+    // 🗑️ PASSO 8: Deletar servicos da empresa
     await admin
       .from("servicos")
       .delete()
       .eq("empresa_id", empresa_id)
 
-    // 🗑️ PASSO 11: Deletar profiles
+    // 🗑️ PASSO 9: Deletar profiles
     await admin
       .from("profiles")
       .delete()
       .eq("empresa_id", empresa_id)
 
-    // 🗑️ PASSO 12: Deletar auth.users
+    // 🗑️ PASSO 10: Deletar auth.users
     for (const profileId of profileIds) {
       try {
         await admin.auth.admin.deleteUser(profileId)
@@ -176,7 +160,7 @@ Deno.serve(async (req) => {
       }
     }
 
-    // 🗑️ PASSO 13: Deletar empresa
+    // 🗑️ PASSO 11: Deletar empresa
     const { error: errEmpresa } = await admin
       .from("empresas")
       .delete()

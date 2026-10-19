@@ -172,7 +172,6 @@ CREATE TABLE clientes (
   nome VARCHAR(255) NOT NULL,
   telefone VARCHAR(20),
   observacoes TEXT,
-  ficha_token TEXT UNIQUE,
   empresa_id UUID REFERENCES empresas(id),
   created_at TIMESTAMP DEFAULT NOW()
 );
@@ -225,37 +224,6 @@ CREATE TABLE bloqueios (
   criado_em TIMESTAMP WITHOUT TIME ZONE DEFAULT NOW()
 );
 
--- Anamnese de Clientes (Ficha externa por token)
-CREATE TABLE anamnese_clientes (
-  id SERIAL PRIMARY KEY,
-  cliente_id INTEGER UNIQUE REFERENCES clientes(id),
-  nome_completo TEXT NOT NULL,
-  idade INTEGER,
-  ocupacao TEXT,
-  indicacao TEXT,
-  endereco TEXT,
-  cep TEXT,
-  cpf TEXT,
-  contato_whatsapp TEXT,
-  menor_idade BOOLEAN DEFAULT false,
-  responsavel TEXT,
-  contato_responsavel TEXT,
-  gestante BOOLEAN DEFAULT false,
-  diabetes BOOLEAN DEFAULT false,
-  roe_unhas BOOLEAN DEFAULT false,
-  unha_encravada BOOLEAN DEFAULT false,
-  alergia_esmalte BOOLEAN DEFAULT false,
-  retira_cuticula BOOLEAN DEFAULT false,
-  micose_fungo BOOLEAN DEFAULT false,
-  usa_medicamento BOOLEAN DEFAULT false,
-  medicamentos TEXT,
-  atividade_fisica BOOLEAN DEFAULT false,
-  piscina_praia BOOLEAN DEFAULT false,
-  servico_escolhido TEXT,
-  autorizacao_procedimento BOOLEAN DEFAULT false,
-  criado_em TIMESTAMP WITHOUT TIME ZONE DEFAULT NOW(),
-  atualizado_em TIMESTAMP WITHOUT TIME ZONE DEFAULT NOW()
-);
 ```
 
 ---
