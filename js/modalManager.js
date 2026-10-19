@@ -94,7 +94,10 @@ window.ModalManager = class ModalManager extends LifecycleContract {
     // Mudança de tipo de registro
     const tipoRegistro = document.getElementById('tipoRegistro');
     if (tipoRegistro) {
-      this._handlers.tipoChange = (e) => this.alternarTipoRegistro(e.target.value);
+      this._handlers.tipoChange = (e) => {
+        this.alternarTipoRegistro(e.target.value);
+        this.ajustarRegistroParaTipo(e.target.value);
+      };
       this.addEventListener(tipoRegistro, 'change', this._handlers.tipoChange);
     }
 
@@ -123,6 +126,8 @@ window.ModalManager = class ModalManager extends LifecycleContract {
     
     this.registroAtual = data;
     this.modalAtual = 'agendamento';
+    this._tipoAbertura = 'agendamento';
+    this._registroEdicaoOriginal = data.tipo === 'edicao' ? { ...data } : null;
     
     const modal = document.getElementById('formAgendamento');
     const titulo = document.getElementById('modalTitulo');
@@ -184,16 +189,19 @@ window.ModalManager = class ModalManager extends LifecycleContract {
       // Carregar clientes
       console.log("🔍 Carregando clientes...");
       const clientes = await window.services.clientes.list();
+      this.clientesCache = clientes;
       this.preencherSelect('cliente', clientes, 'nome');
       
       // Carregar serviços
       console.log("🔍 Carregando serviços...");
       const servicos = await window.services.servicos.list();
+      this.servicosCache = servicos;
       this.preencherSelect('servico', servicos, 'nome');
       
       // Carregar profissionais
       console.log("🔍 Carregando profissionais...");
       const profissionais = await window.services.profissionais.list();
+      this.profissionaisCache = profissionais;
       this.preencherSelect('profissional', profissionais, 'nome');
       
       console.log("✅ Dados do formulário carregados com sucesso");
@@ -229,13 +237,17 @@ window.ModalManager = class ModalManager extends LifecycleContract {
     console.log(`✅ Select #${selectId} preenchido com ${lista.length} opções`);
   }
 
-  abrirModalBloqueio(data) {
+  async abrirModalBloqueio(data) {
     this.registroAtual = data;
     this.modalAtual = 'bloqueio';
-    
-    const modal = document.getElementById('formAgendamento');
+    this._tipoAbertura = 'bloqueio';
+    this._registroEdicaoOriginal = data.tipo === 'edicao' ? { ...data } : null;
+
     const titulo = document.getElementById('modalTitulo');
     const btnExcluir = document.getElementById('btnExcluir');
+
+    // Garantir que o select de profissionais esteja populado antes de preencher
+    await this.carregarProfissionaisBloqueio();
 
     // Configurar modal
     if (data.tipo === 'edicao') {
@@ -255,45 +267,72 @@ window.ModalManager = class ModalManager extends LifecycleContract {
     showModal('formAgendamento');
   }
 
+  // Popular o select de profissionais do formulário de bloqueio
+  async carregarProfissionaisBloqueio() {
+    const select = document.getElementById('profissionalBloqueio');
+    if (!select) return;
+
+    try {
+      const profissionais = await window.services.profissionais.list();
+      const valorAtual = select.value;
+
+      select.innerHTML = '<option value="">Todos os profissionais</option>';
+      profissionais.forEach(profissional => {
+        const option = document.createElement('option');
+        option.value = profissional.id;
+        option.textContent = profissional.nome;
+        select.appendChild(option);
+      });
+
+      // Preservar valor já selecionado
+      if (valorAtual) {
+        select.value = valorAtual;
+      }
+    } catch (error) {
+      console.error('Erro ao carregar profissionais do bloqueio:', error);
+    }
+  }
+
   preencherFormularioAgendamento(data) {
     console.log('🔍 Preenchendo formulário com dados:', data);
     
     // CORREÇÃO: Pequeno delay para garantir que os selects estão preenchidos
     setTimeout(() => {
-      // Usar IDs em vez de nomes para os selects
       const clienteSelect = document.getElementById('cliente');
       const servicoSelect = document.getElementById('servico');
       const profissionalSelect = document.getElementById('profissional');
       
-      console.log('🔍 Verificando selects:', {
-        cliente: !!clienteSelect,
-        servico: !!servicoSelect,
-        profissional: !!profissionalSelect
-      });
+      // Preencher com o NOME no input e guardar o ID na seleção
+      this.preencherCampoAutocomplete(clienteSelect, data.cliente_id, this.clientesCache);
+      this.preencherCampoAutocomplete(servicoSelect, data.servico_id, this.servicosCache);
+      this.preencherCampoAutocomplete(profissionalSelect, data.profissional_id, this.profissionaisCache);
       
-      console.log('🔍 Opções disponíveis:', {
-        clienteOptions: clienteSelect ? clienteSelect.options.length : 0,
-        servicoOptions: servicoSelect ? servicoSelect.options.length : 0,
-        profissionalOptions: profissionalSelect ? profissionalSelect.options.length : 0
-      });
-      
-      if (clienteSelect) clienteSelect.value = data.cliente_id || '';
-      if (servicoSelect) servicoSelect.value = data.servico_id || '';
-      if (profissionalSelect) profissionalSelect.value = data.profissional_id || '';
       document.getElementById('status').value = data.status || 'agendado';
       document.getElementById('inicio').value = data.inicio || '';
       document.getElementById('fim').value = data.fim || '';
       document.getElementById('observacoes').value = data.observacoes || '';
       
-      console.log('✅ Formulário preenchido com IDs:', {
-        cliente_id: data.cliente_id,
-        servico_id: data.servico_id,
-        profissional_id: data.profissional_id,
-        cliente_value: clienteSelect ? clienteSelect.value : 'select não encontrado',
-        servico_value: servicoSelect ? servicoSelect.value : 'select não encontrado',
-        profissional_value: profissionalSelect ? profissionalSelect.value : 'select não encontrado'
+      console.log('✅ Formulário preenchido com nomes:', {
+        cliente: clienteSelect ? clienteSelect.value : 'input não encontrado',
+        servico: servicoSelect ? servicoSelect.value : 'input não encontrado',
+        profissional: profissionalSelect ? profissionalSelect.value : 'input não encontrado'
       });
-    }, 100); // 100ms de delay para garantir que os selects estão prontos
+    }, 100); // 100ms de delay para garantir que os dados estão prontos
+  }
+
+  // Preencher input de autocomplete com nome + guardar selectedId
+  preencherCampoAutocomplete(input, id, lista) {
+    if (!input) return;
+    
+    if (id == null || id === '') {
+      input.value = '';
+      input.removeAttribute('data-selected-id');
+      return;
+    }
+    
+    const item = (lista || []).find(i => String(i.id) === String(id));
+    input.value = item ? item.nome : String(id);
+    input.dataset.selectedId = String(id);
   }
 
   preencherFormularioBloqueio(data) {
@@ -344,6 +383,10 @@ window.ModalManager = class ModalManager extends LifecycleContract {
     document.getElementById('cliente').value = '';
     document.getElementById('servico').value = '';
     document.getElementById('profissional').value = '';
+    // Apagar seleção fantasma para não sobrescrever o que o usuário digitar
+    ['cliente', 'servico', 'profissional'].forEach(id => {
+      document.getElementById(id)?.removeAttribute('data-selected-id');
+    });
     document.getElementById('status').value = 'agendado';
     document.getElementById('inicio').value = '';
     document.getElementById('fim').value = '';
@@ -364,12 +407,42 @@ window.ModalManager = class ModalManager extends LifecycleContract {
     const camposAgendamento = document.getElementById('camposAgendamento');
     const camposBloqueio = document.getElementById('camposBloqueio');
 
-    if (tipo === 'agendamento') {
+    // O modo de salvamento acompanha o tipo exibido no formulário
+    this.modalAtual = tipo === 'bloqueio' ? 'bloqueio' : 'agendamento';
+
+    if (this.modalAtual === 'agendamento') {
       camposAgendamento.style.display = 'block';
       camposBloqueio.style.display = 'none';
     } else {
       camposAgendamento.style.display = 'none';
       camposBloqueio.style.display = 'block';
+      // Garantir que o select de profissionais do bloqueio esteja populado
+      this.carregarProfissionaisBloqueio();
+    }
+  }
+
+  // Ajustar estado de edição quando o usuário troca o tipo de registro no modal
+  ajustarRegistroParaTipo(tipo) {
+    const btnExcluir = document.getElementById('btnExcluir');
+
+    if (!this.registroAtual) {
+      if (btnExcluir) btnExcluir.style.display = 'none';
+      return;
+    }
+
+    if (tipo === this._tipoAbertura) {
+      // Voltou ao tipo original da edição: restaurar o registro original
+      if (this._registroEdicaoOriginal) {
+        this.registroAtual = { ...this._registroEdicaoOriginal };
+        if (this.registroAtual.tipo === 'edicao' && btnExcluir) {
+          btnExcluir.style.display = 'inline-flex';
+        }
+      }
+    } else {
+      // Mudou para outro tipo: não editar mais o registro original (evita
+      // sobrescrever um registro de outro tipo) e esconder o botão excluir
+      this.registroAtual = { ...this.registroAtual, tipo: 'novo' };
+      if (btnExcluir) btnExcluir.style.display = 'none';
     }
   }
 
@@ -401,21 +474,30 @@ window.ModalManager = class ModalManager extends LifecycleContract {
     showLoading(btnSalvar);
 
     try {
-      if (this.modalAtual === 'agendamento') {
-        await this.salvarAgendamento();
-      } else if (this.modalAtual === 'bloqueio') {
+      // Capturar o tipo ANTES de fechar (fecharModal zera modalAtual)
+      const tipoRegistro = this.modalAtual;
+      let salvo = true;
+
+      if (tipoRegistro === 'agendamento') {
+        salvo = await this.salvarAgendamento();
+      } else if (tipoRegistro === 'bloqueio') {
         await this.salvarBloqueio();
+      } else {
+        return;
       }
-      
+
+      // Usuário cancelou no modal de conflito: não fechar nem notificar sucesso
+      if (salvo === false) {
+        return;
+      }
+
       this.fecharModal();
-      
-      // Disparar evento de sucesso
-      const eventoSucesso = this.modalAtual === 'agendamento' 
-        ? 'modalAgendamentoSalvo' 
-        : 'modalBloqueioSalvo';
-      
-      document.dispatchEvent(new CustomEvent(eventoSucesso));
-      
+
+      // Disparar evento de sucesso correto para o tipo salvo
+      document.dispatchEvent(new CustomEvent(
+        tipoRegistro === 'agendamento' ? 'modalAgendamentoSalvo' : 'modalBloqueioSalvo'
+      ));
+
     } catch (error) {
       console.error('Erro ao salvar registro:', error);
       showAlert(error.message || 'Erro ao salvar registro', 'error');
@@ -562,31 +644,31 @@ window.ModalManager = class ModalManager extends LifecycleContract {
       console.log('✅ Cache de agendamentos limpo');
     }
     
-    // CORREÇÃO: Forçar atualização do calendário após salvamento
-    console.log('🔄 Atualizando calendário após salvamento...');
-    
-    // Disparar evento para notificar o calendário (APENAS ISTO!)
-    document.dispatchEvent(new CustomEvent('modalAgendamentoSalvo'));
-    
-    console.log('✅ Evento de atualização disparado - aguardando processamento...');
-    
-    // CORREÇÃO: Fechar modal após salvamento bem-sucedido
-    setTimeout(() => {
-      console.log('🔒 Fechando modal...');
-      hideModal('formAgendamento');
-      console.log('✅ Modal fechado');
-    }, 500); // Pequeno delay para garantir que o calendário atualize primeiro
+    // Fechamento do modal e evento de sucesso são responsabilidade de salvarRegistro
+    console.log('✅ Agendamento salvo com sucesso');
+    return true;
   }
 
   async salvarBloqueio() {
-    const camposObrigatorios = ['tituloBloqueio', 'inicio', 'fim'];
+    const camposObrigatorios = ['tituloBloqueio', 'inicioBloqueio', 'fimBloqueio'];
     const camposFaltantes = validateRequired(camposObrigatorios);
 
     if (camposFaltantes.length > 0) {
       throw new Error('Preencha todos os campos obrigatórios');
     }
 
-    const dados = getFormData(['tituloBloqueio', 'inicio', 'fim']);
+    const profissionalBloqueio = document.getElementById('profissionalBloqueio').value;
+
+    // Montar payload com os nomes reais das colunas da tabela bloqueios
+    const dados = {
+      titulo: document.getElementById('tituloBloqueio').value,
+      motivo: document.getElementById('motivoBloqueio').value || null,
+      tipo: document.getElementById('tipoBloqueio').value || 'bloqueio',
+      inicio: document.getElementById('inicioBloqueio').value,
+      fim: document.getElementById('fimBloqueio').value,
+      profissional_id: profissionalBloqueio ? Number(profissionalBloqueio) : null,
+      observacoes: document.getElementById('observacoesBloqueio').value || null
+    };
 
     if (this.registroAtual && this.registroAtual.tipo === 'edicao') {
       await window.services.bloqueios.update(this.registroAtual.realId, dados);
@@ -697,6 +779,9 @@ window.ModalManager = class ModalManager extends LifecycleContract {
       
       // CORREÇÃO: Converter para número
       const profissionalId = Number(profissional);
+      const idExcluirNum = idExcluir != null && idExcluir !== '' && !isNaN(Number(idExcluir))
+        ? Number(idExcluir)
+        : null;
       console.log('🔍 Profissional ID (convertido):', profissionalId);
       
       // Filtrar agendamentos do mesmo profissional
@@ -704,11 +789,14 @@ window.ModalManager = class ModalManager extends LifecycleContract {
         // CORREÇÃO: Converter profissional_id para número para comparação
         const agProfissionalId = Number(a.profissional_id || a.profissional);
         const mesmoProfissional = agProfissionalId === profissionalId;
-        const naoEOMesmo = a.id !== idExcluir;
+        const naoEOMesmo = idExcluirNum == null || Number(a.id) !== idExcluirNum;
+        // Agendamentos cancelados/não compareceu não devem bloquear o horário
+        const status = (a.status || '').toLowerCase();
+        const ativo = status !== 'cancelado' && status !== 'nao_compareceu';
         
-        console.log(`🔍 Agendamento ${a.id}: profissional_id=${agProfissionalId}, mesmoProfissional=${mesmoProfissional}, naoEOMesmo=${naoEOMesmo}`);
+        console.log(`🔍 Agendamento ${a.id}: profissional_id=${agProfissionalId}, mesmoProfissional=${mesmoProfissional}, naoEOMesmo=${naoEOMesmo}, ativo=${ativo}`);
         
-        return mesmoProfissional && naoEOMesmo;
+        return mesmoProfissional && naoEOMesmo && ativo;
       });
       
       console.log(`🔍 Agendamentos do profissional ${profissionalId}: ${agendamentosProfissional.length}`);
@@ -830,11 +918,14 @@ window.ModalManager = class ModalManager extends LifecycleContract {
 
   async excluirRegistro() {
     if (!this.registroAtual) return;
-    
+
+    // Capturar o tipo ANTES de fechar (fecharModal zera modalAtual)
+    const tipoRegistro = this.modalAtual;
+
     const confirmacao = await window.confirmDelete({
       title: 'Excluir Registro',
       message: 'Deseja realmente excluir este registro?',
-      itemName: this.registroAtual.titulo || 'Registro selecionado',
+      itemName: this.registroAtual.titulo || this.registroAtual.cliente || 'Registro selecionado',
       confirmText: 'Excluir'
     });
 
@@ -843,23 +934,23 @@ window.ModalManager = class ModalManager extends LifecycleContract {
     }
 
     try {
-      if (this.modalAtual === 'agendamento') {
+      if (tipoRegistro === 'agendamento') {
         await window.services.agendamentos.delete(this.registroAtual.realId);
         showAlert('Agendamento excluído com sucesso', 'success');
-      } else if (this.modalAtual === 'bloqueio') {
+      } else if (tipoRegistro === 'bloqueio') {
         await window.services.bloqueios.delete(this.registroAtual.realId);
         showAlert('Bloqueio excluído com sucesso', 'success');
+      } else {
+        return;
       }
-      
+
       this.fecharModal();
-      
-      // Disparar evento de sucesso
-      const eventoSucesso = this.modalAtual === 'agendamento' 
-        ? 'modalAgendamentoSalvo' 
-        : 'modalBloqueioSalvo';
-      
-      document.dispatchEvent(new CustomEvent(eventoSucesso));
-      
+
+      // Disparar evento de sucesso correto para o tipo excluído
+      document.dispatchEvent(new CustomEvent(
+        tipoRegistro === 'agendamento' ? 'modalAgendamentoSalvo' : 'modalBloqueioSalvo'
+      ));
+
     } catch (error) {
       console.error('Erro ao excluir registro:', error);
       showAlert(error.message || 'Erro ao excluir registro', 'error');
@@ -870,6 +961,7 @@ window.ModalManager = class ModalManager extends LifecycleContract {
     hideModal('formAgendamento');
     this.registroAtual = null;
     this.modalAtual = null;
+    this._registroEdicaoOriginal = null;
   }
 
   // ================================
@@ -906,7 +998,17 @@ window.ModalManager = class ModalManager extends LifecycleContract {
           if (element.tagName === 'INPUT') {
             // Campo autocomplete - obter o ID do atributo data-selected-id ou do valor se já for ID
             const selectedId = element.getAttribute('data-selected-id');
-            data[field] = selectedId || element.value;
+            if (selectedId) {
+              data[field] = selectedId;
+            } else {
+              const texto = element.value.trim();
+              // Texto sem seleção na lista não pode virar ID - impedir erro 400 no banco
+              if (texto && isNaN(Number(texto))) {
+                const rotulos = { cliente: 'cliente', servico: 'serviço', profissional: 'profissional' };
+                throw new Error(`Selecione o ${rotulos[field] || field} "${texto}" na lista de sugestões`);
+              }
+              data[field] = texto;
+            }
             console.log(`🔍 Campo ${field} (autocomplete):`, { 
               text: element.value, 
               id: selectedId, 
@@ -979,6 +1081,8 @@ window.ModalManager = class ModalManager extends LifecycleContract {
     // Event listeners
     inputElement.addEventListener('input', (e) => {
       selectedIndex = -1;
+      // Digitação invalida a seleção anterior (evita salvar o ID antigo)
+      inputElement.removeAttribute('data-selected-id');
       debouncedFetch(e.target.value);
     });
 
@@ -1082,6 +1186,8 @@ window.ModalManager = class ModalManager extends LifecycleContract {
     // Event listeners
     inputElement.addEventListener('input', (e) => {
       selectedIndex = -1;
+      // Digitação invalida a seleção anterior (evita salvar o ID antigo)
+      inputElement.removeAttribute('data-selected-id');
       debouncedFetch(e.target.value);
     });
 
@@ -1187,6 +1293,8 @@ window.ModalManager = class ModalManager extends LifecycleContract {
     // Event listeners
     inputElement.addEventListener('input', (e) => {
       selectedIndex = -1;
+      // Digitação invalida a seleção anterior (evita salvar o ID antigo)
+      inputElement.removeAttribute('data-selected-id');
       debouncedFetch(e.target.value);
     });
 
@@ -1470,6 +1578,11 @@ window.ModalManager = class ModalManager extends LifecycleContract {
   }
 
   fecharModalConflito() {
+    // Resolver pendência (ex: botão X) para não travar o await do salvamento
+    if (this._conflitoResolve) {
+      this._conflitoResolve(false);
+      this._conflitoResolve = null;
+    }
     hideModal('modalConflito');
     this.limparModalConflito();
   }

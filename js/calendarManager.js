@@ -169,11 +169,12 @@ window.CalendarManager = class CalendarManager {
       let eventosAdicionados = 0;
       this.eventos.forEach(evento => {
         
+        const permitirEdicao = evento.editable !== false;
         const eventoCompleto = {
           ...evento,
-          editable: true,
-          startEditable: true,
-          durationEditable: true,
+          editable: permitirEdicao,
+          startEditable: permitirEdicao,
+          durationEditable: permitirEdicao,
           extendedProps: evento.extendedProps || {}
         };
         
@@ -362,63 +363,39 @@ window.CalendarManager = class CalendarManager {
     });
 
     const eventosBlq = [];
-    
+
+    const estiloBloqueio = {
+      classNames: ["evento-bloqueio"],
+      editable: false,
+      // Estilo Google Agenda para bloqueios
+      backgroundColor: "#5f6368",
+      borderColor: "#3c4043",
+      textColor: "#ffffff",
+      display: 'block'
+    };
+
     bloqueios.forEach(b => {
-      const base = {
-        title: b.titulo || "Bloqueio",
+      const profNome = b.profissional_id ? this.getNomeProfissional(b.profissional_id) : '';
+      const temProf = profNome && profNome !== 'Sem nome';
+      const tituloBase = b.titulo || (b.profissional_id ? "Bloqueio" : "Bloqueio Geral");
+
+      eventosBlq.push({
+        ...estiloBloqueio,
+        id: `b-${b.id}`,
+        title: temProf ? `${tituloBase} (${profNome})` : tituloBase,
         start: b.inicio,
         end: b.fim,
-        classNames: ["evento-bloqueio"],
-        editable: false,
         extendedProps: {
           tipo: "bloqueio",
           realId: b.id,
           titulo: b.titulo || "",
           motivo: b.motivo || "",
           tipoBloqueio: b.tipo || "",
-          profissionalId: b.profissional_id || null
-        },
-        // Estilo Google Agenda para bloqueios
-        backgroundColor: "#5f6368",
-        borderColor: "#3c4043",
-        textColor: "#ffffff",
-        display: 'block'
-      };
-
-      if (b.profissional_id) {
-        // TODO: Implementar lookup de profissional
-        const prof = null;
-        if (prof) {
-          eventosBlq.push({
-            id: `b-${b.id}-${prof.id}`,
-            title: `${b.titulo || "Bloqueio"} (${prof.nome})`,
-            start: b.inicio,
-            end: b.fim,
-            classNames: ["evento-bloqueio"],
-            editable: false,
-            extendedProps: {
-              tipo: "bloqueio",
-              realId: b.id,
-              titulo: b.titulo || "",
-              motivo: b.motivo || "",
-              tipoBloqueio: b.tipo || "",
-              profissionalId: b.profissional_id,
-              profissional: prof.nome
-            },
-            // Estilo Google Agenda para bloqueios
-            backgroundColor: "#5f6368",
-            borderColor: "#3c4043",
-            textColor: "#ffffff",
-            display: 'block'
-          });
+          observacoes: b.observacoes || "",
+          profissionalId: b.profissional_id || null,
+          profissional: temProf ? profNome : null
         }
-      } else {
-        eventosBlq.push({
-          ...base,
-          id: `b-${b.id}`,
-          title: b.titulo || "Bloqueio Geral"
-        });
-      }
+      });
     });
 
     return [...eventosAg, ...eventosBlq];
@@ -472,8 +449,13 @@ window.CalendarManager = class CalendarManager {
     });
 
     if (tipo === "bloqueio") {
-      console.log('🔧 Abrindo modal de bloqueio...');
-      this.abrirModalBloqueio(ev.extendedProps);
+      console.log('🔧 Abrindo modal de bloqueio para edição...');
+      this.abrirModalBloqueio({
+        ...ev.extendedProps,        // Dados do bloqueio
+        tipo: 'edicao',             // DEPOIS sobrescreve com 'edicao'
+        inicio: window.toInputDateTimeValue(ev.start),
+        fim: window.toInputDateTimeValue(ev.end)
+      });
     } else {
       console.log('🔧 Abrindo modal de agendamento para edição...');
       const modalData = {
@@ -502,6 +484,48 @@ window.CalendarManager = class CalendarManager {
       
       console.log('📦 Dados sendo enviados para o modal:', modalData);
       this.abrirModalAgendamento(modalData);
+    }
+  }
+
+  // Validar conflitos de agendamento/bloqueio em drag & drop e resize
+  async validarConflitoMovimento(info, eventoData) {
+    const modalManager = window.pageManager?.modalManager;
+    if (!modalManager) return true;
+
+    const ev = info.event;
+    const profissionalId = Number(eventoData.profissional_id);
+
+    try {
+      const conflitoAgendamento = await modalManager.verificarConflitoAgendamento(
+        profissionalId,
+        ev.start,
+        ev.end,
+        ev.id
+      );
+
+      if (conflitoAgendamento && conflitoAgendamento.conflito) {
+        const confirmado = await modalManager.mostrarModalConflito(conflitoAgendamento);
+        if (!confirmado) {
+          return false;
+        }
+      }
+
+      const conflitoBloqueio = await modalManager.verificarConflitoBloqueio(
+        profissionalId,
+        ev.start,
+        ev.end
+      );
+
+      if (conflitoBloqueio && conflitoBloqueio.conflito) {
+        showAlert(conflitoBloqueio.mensagem || 'Este horário está bloqueado', 'warning');
+        return false;
+      }
+
+      return true;
+    } catch (error) {
+      console.error('Erro ao validar conflito do movimento:', error);
+      // Em caso de erro na verificação, não bloquear o movimento
+      return true;
     }
   }
 
@@ -537,6 +561,13 @@ window.CalendarManager = class CalendarManager {
     try {
       // Obter dados do evento - CORREÇÃO: Extrair IDs corretamente
       console.log('📦 Dados do evento:', eventoData);
+
+      // CORREÇÃO: Validar conflitos (agendamento/bloqueio) antes de aceitar o movimento
+      const conflitosOk = await this.validarConflitoMovimento(info, eventoData);
+      if (!conflitosOk) {
+        info.revert();
+        return;
+      }
 
       // CORREÇÃO: Extrair IDs dos dados do evento
       // CORREÇÃO CRÍTICA: Converter para horário local antes de enviar
@@ -607,6 +638,13 @@ window.CalendarManager = class CalendarManager {
       // Obter dados do evento
       console.log('📦 Dados do evento:', eventoData);
 
+      // CORREÇÃO: Validar conflitos (agendamento/bloqueio) antes de aceitar o redimensionamento
+      const conflitosOk = await this.validarConflitoMovimento(info, eventoData);
+      if (!conflitosOk) {
+        info.revert();
+        return;
+      }
+
       // CORREÇÃO: Extrair IDs dos dados do evento
       // CORREÇÃO CRÍTICA: Converter para horário local antes de enviar
       const dadosAtualizacao = {
@@ -672,6 +710,12 @@ window.CalendarManager = class CalendarManager {
       
       // CORREÇÃO: Usar o novo método para adicionar eventos
       this.adicionarEventosAoCalendario();
+
+      // CORREÇÃO: Reaplicar filtros ativos após recarregar (senão some o filtro)
+      const page = window.pageManager;
+      if (page && typeof page.temFiltroAtivo === 'function' && page.temFiltroAtivo()) {
+        await page.aplicarFiltros();
+      }
       
     } catch (error) {
       console.error('Erro ao atualizar eventos:', error);

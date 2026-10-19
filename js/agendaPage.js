@@ -7,6 +7,19 @@ window.AgendaPage = class AgendaPage extends window.PageManager {
     this.currentPage = 'agenda';
     this.calendarManager = null;
     this.modalManager = null;
+    this._filtroSeq = 0;
+  }
+
+  // Verificar se algum filtro está ativo (para reaplicar após refresh)
+  temFiltroAtivo() {
+    const ids = ['filtroProfissional', 'filtroServico', 'filtroCliente', 'filtroData'];
+    return ids.some(id => {
+      const el = document.getElementById(id);
+      if (!el) return false;
+      // Profissional travado (usuário profissional) conta como filtro ativo
+      if (el.disabled && el.dataset.selectedId) return true;
+      return !!(el.value || el.dataset.selectedId);
+    });
   }
 
   needsAgendamentos() {
@@ -142,44 +155,36 @@ window.AgendaPage = class AgendaPage extends window.PageManager {
       }
       
       if (profissionalLogado) {
-        // Se for profissional, esconder filtro de profissionais e mostrar apenas ele
+        // Se for profissional, travar o filtro apenas no próprio
         const filtroProfissional = document.getElementById('filtroProfissional');
         if (filtroProfissional) {
-          filtroProfissional.innerHTML = `<option value="${profissionalLogado.nome}" selected>${profissionalLogado.nome}</option>`;
+          filtroProfissional.value = profissionalLogado.nome || '';
+          if (profissionalLogado.id != null) {
+            filtroProfissional.dataset.selectedId = String(profissionalLogado.id);
+          }
           filtroProfissional.disabled = true; // Desabilitar pois só pode ver o próprio
-                  }
+        }
       } else {
-        // Se for admin, mostrar todos os profissionais
-        const profissionais = await services.profissionais.list();
-        
-        // Preencher filtro de profissionais
+        // Admin: o autocomplete popula os profissionais ao focar no campo
         const filtroProfissional = document.getElementById('filtroProfissional');
         if (filtroProfissional) {
-          filtroProfissional.innerHTML = '<option value="">Todos</option>';
-          profissionais.forEach(profissional => {
-            const option = document.createElement('option');
-            option.value = profissional.nome;
-            option.textContent = profissional.nome;
-            filtroProfissional.appendChild(option);
-          });
-                  }
+          filtroProfissional.value = '';
+        }
       }
       
-      // Preencher filtro de serviços
-      const servicos = await services.servicos.list();
+      // Serviço: o autocomplete popula os serviços ao focar no campo
       const filtroServico = document.getElementById('filtroServico');
       if (filtroServico) {
-        filtroServico.innerHTML = '<option value="">Todos</option>';
-        servicos.forEach(servico => {
-          const option = document.createElement('option');
-          option.value = servico.nome;
-          option.textContent = servico.nome;
-          filtroServico.appendChild(option);
-        });
+        filtroServico.value = '';
       }
       
       // Adicionar event listeners
       this.setupFiltrosListeners();
+      
+      // Aplicar filtros já no carregamento (ex: profissional logado)
+      if (this.temFiltroAtivo()) {
+        await this.aplicarFiltros();
+      }
       
           } catch (error) {
       console.error('❌ Erro ao configurar filtros:', error);
@@ -226,12 +231,15 @@ window.AgendaPage = class AgendaPage extends window.PageManager {
       return;
     }
 
+    // Proteção contra execuções concorrentes (digitação rápida)
+    const seq = ++this._filtroSeq;
+
     const profissionalInput = document.getElementById('filtroProfissional');
     const servicoInput = document.getElementById('filtroServico');
     const clienteInput = document.getElementById('filtroCliente');
     const dataInput = document.getElementById('filtroData');
     
-    // Usar ID do dataset quando disponível, senão usar texto
+    // Usar ID do dataset quando disponível, senão usar texto digitado
     const profissional = profissionalInput?.dataset.selectedId || profissionalInput?.value || '';
     const servico = servicoInput?.dataset.selectedId || servicoInput?.value || '';
     const cliente = clienteInput?.dataset.selectedId || clienteInput?.value || '';
@@ -241,89 +249,74 @@ window.AgendaPage = class AgendaPage extends window.PageManager {
     console.log('🔍 CalendarManager disponível:', !!this.calendarManager);
     console.log('🔍 Calendar disponível:', !!this.calendarManager.calendar);
 
-    // Obter todos os eventos atuais
-    const eventosAtuais = this.calendarManager.calendar.getEvents();
-    console.log('🔍 Total de eventos atuais:', eventosAtuais.length);
-
-    // Log detalhado dos eventos
-    eventosAtuais.forEach((evento, index) => {
-      console.log(`🔍 Evento ${index}:`, {
-        title: evento.title,
-        tipo: evento.extendedProps?.tipo,
-        profissional: evento.extendedProps?.profissional,
-        servico: evento.extendedProps?.servico,
-        cliente: evento.extendedProps?.cliente
-      });
-    });
-
-    // Remover todos os eventos do calendário
-    eventosAtuais.forEach(evento => evento.remove());
-
     // Obter dados filtrados via Services
     const agendamentos = await services.agendamentos.list();
     const bloqueios = await services.bloqueios.list();
     
     console.log('🔍 Agendamentos no DataManager:', agendamentos.length);
     console.log('🔍 Bloqueios no DataManager:', bloqueios.length);
-    
-    // Log detalhado dos bloqueios para diagnóstico
-    bloqueios.forEach((bloqueio, index) => {
-      console.log(`🔍 Bloqueio ${index} completo:`, bloqueio);
-      console.log(`🔍 Bloqueio ${index} - ID do banco:`, bloqueio.id);
-      console.log(`🔍 Bloqueio ${index} - Tem ID numérico?:`, !isNaN(parseInt(bloqueio.id)));
-    });
-    
-    // Log detalhado dos agendamentos para diagnóstico
-    agendamentos.forEach((agendamento, index) => {
-      console.log(`🔍 Agendamento ${index} completo:`, agendamento);
-    });
-    
-    // Buscar clientes uma vez se necessário para filtro de cliente
-    let clientes = [];
-    if (cliente) {
-      clientes = await services.clientes.list();
+
+    if (seq !== this._filtroSeq) return; // Execução obsoleta (digitação rápida)
+
+    // Resolver filtros para conjuntos de IDs (evita comparar nome vs ID)
+    const ehId = (valor) => String(valor).trim() !== '' && !isNaN(Number(valor));
+
+    let profIds = null;
+    if (profissional) {
+      if (ehId(profissional)) {
+        profIds = new Set([Number(profissional)]);
+      } else {
+        const profissionais = await services.profissionais.list();
+        const texto = profissional.toLowerCase();
+        profIds = new Set(
+          profissionais.filter(p => (p.nome || '').toLowerCase().includes(texto)).map(p => p.id)
+        );
+      }
     }
+
+    let servIds = null;
+    if (servico) {
+      if (ehId(servico)) {
+        servIds = new Set([Number(servico)]);
+      } else {
+        const servicos = await services.servicos.list();
+        const texto = servico.toLowerCase();
+        servIds = new Set(
+          servicos.filter(s => (s.nome || '').toLowerCase().includes(texto)).map(s => s.id)
+        );
+      }
+    }
+
+    let cliIds = null;
+    if (cliente) {
+      if (ehId(cliente)) {
+        cliIds = new Set([Number(cliente)]);
+      } else {
+        const clientes = await services.clientes.list();
+        const texto = cliente.toLowerCase();
+        cliIds = new Set(
+          clientes.filter(c => (c.nome || '').toLowerCase().includes(texto)).map(c => c.id)
+        );
+      }
+    }
+
+    if (seq !== this._filtroSeq) return; // Execução obsoleta (digitação rápida)
     
     // Filtrar agendamentos
     const agendamentosFiltrados = agendamentos.filter(agendamento => {
-      // Filtro por data específico
-      let matchData = true;
-      if (data) {
-        matchData = this.agendamentoNaData(agendamento, data);
-      }
-      
-      // Senão, usar filtros individuais
-      let matchProfissional = !profissional;
-      if (profissional) {
-        // Tentar匹配 por ID primeiro (mais preciso)
-        if (!isNaN(profissional)) {
-          matchProfissional = agendamento.profissional_id?.toString() === profissional.toString();
-        } else {
-          // Se não for número, tentar匹配 por nome
-          matchProfissional = agendamento.profissional?.toLowerCase().includes(profissional.toLowerCase());
-        }
-      }
-      
-      let matchServico = !servico;
-      if (servico) {
-        // Tentar匹配 por ID primeiro (mais preciso)
-        if (!isNaN(servico)) {
-          matchServico = agendamento.servico_id?.toString() === servico.toString();
-        } else {
-          // Se não for número, tentar匹配 por nome
-          matchServico = agendamento.servico?.toLowerCase().includes(servico.toLowerCase());
-        }
-      }
-      
-      // Se há filtro de cliente, buscar nome resolvido
-      let matchCliente = !cliente;
-      if (cliente) {
-        const clienteEncontrado = clientes.find(c => c.id === agendamento.cliente_id);
-        const nomeCliente = clienteEncontrado?.nome || '';
-        matchCliente = nomeCliente.toLowerCase().includes(cliente.toLowerCase());
-      }
-      
+      const matchData = !data || this.agendamentoNaData(agendamento, data);
+      const matchProfissional = !profIds || profIds.has(Number(agendamento.profissional_id));
+      const matchServico = !servIds || servIds.has(Number(agendamento.servico_id));
+      const matchCliente = !cliIds || cliIds.has(Number(agendamento.cliente_id));
+
       return matchProfissional && matchServico && matchCliente && matchData;
+    });
+
+    // Filtrar bloqueios (data + profissional; bloqueios gerais valem para todos)
+    const bloqueiosFiltrados = bloqueios.filter(bloqueio => {
+      const matchProfissional = !profIds || !bloqueio.profissional_id || profIds.has(Number(bloqueio.profissional_id));
+      const matchData = !data || this.bloqueioNaData(bloqueio, data);
+      return matchProfissional && matchData;
     });
     
     console.log(`🔍 Agendamentos filtrados: ${agendamentosFiltrados.length}/${agendamentos.length}`);
@@ -332,7 +325,7 @@ window.AgendaPage = class AgendaPage extends window.PageManager {
     this.calendarManager.calendar.removeAllEvents();
     
     // Usar o método processarEventos do CalendarManager
-    const eventosFormatados = this.calendarManager.processarEventos(agendamentosFiltrados, bloqueios);
+    const eventosFormatados = this.calendarManager.processarEventos(agendamentosFiltrados, bloqueiosFiltrados);
     
     // Adicionar eventos ao calendário
     eventosFormatados.forEach(evento => {
@@ -360,18 +353,21 @@ window.AgendaPage = class AgendaPage extends window.PageManager {
     const filtroCliente = document.getElementById('filtroCliente');
     const filtroData = document.getElementById('filtroData');
     
-    if (filtroProfissional) {
+    if (filtroProfissional && !filtroProfissional.disabled) {
       filtroProfissional.value = '';
+      filtroProfissional.removeAttribute('data-selected-id');
       this.atualizarEstiloFiltro(filtroProfissional);
     }
     
     if (filtroServico) {
       filtroServico.value = '';
+      filtroServico.removeAttribute('data-selected-id');
       this.atualizarEstiloFiltro(filtroServico);
     }
     
     if (filtroCliente) {
       filtroCliente.value = '';
+      filtroCliente.removeAttribute('data-selected-id');
       this.atualizarEstiloFiltro(filtroCliente);
     }
     
@@ -463,6 +459,8 @@ window.AgendaPage = class AgendaPage extends window.PageManager {
     // Event listeners
     inputElement.addEventListener('input', (e) => {
       selectedIndex = -1;
+      // Digitação invalida a seleção anterior (evita filtro fantasma pelo ID antigo)
+      inputElement.removeAttribute('data-selected-id');
       debouncedFetch(e.target.value);
       
       // Aplicar filtros e atualizar estilo
@@ -619,6 +617,8 @@ window.AgendaPage = class AgendaPage extends window.PageManager {
     // Event listeners
     inputElement.addEventListener('input', (e) => {
       selectedIndex = -1;
+      // Digitação invalida a seleção anterior (evita filtro fantasma pelo ID antigo)
+      inputElement.removeAttribute('data-selected-id');
       debouncedFetch(e.target.value);
       
       // Aplicar filtros e atualizar estilo
@@ -775,6 +775,8 @@ window.AgendaPage = class AgendaPage extends window.PageManager {
     // Event listeners
     inputElement.addEventListener('input', (e) => {
       selectedIndex = -1;
+      // Digitação invalida a seleção anterior (evita filtro fantasma pelo ID antigo)
+      inputElement.removeAttribute('data-selected-id');
       debouncedFetch(e.target.value);
       
       // Aplicar filtros e atualizar estilo
@@ -1226,6 +1228,19 @@ window.AgendaPage = class AgendaPage extends window.PageManager {
     
     // Comparar apenas dia, mês e ano (ignorar hora)
     return dataAgendamento.toDateString() === dataFiltroObj.toDateString();
+  }
+
+  // Verificar se bloqueio está na data específica
+  bloqueioNaData(bloqueio, dataFiltro) {
+    if (!bloqueio.inicio) return false;
+    
+    const dataBloqueio = new Date(bloqueio.inicio);
+    const dataFiltroObj = this.parseDataBrasil(dataFiltro);
+    
+    if (!dataFiltroObj) return false;
+    
+    // Comparar apenas dia, mês e ano (ignorar hora)
+    return dataBloqueio.toDateString() === dataFiltroObj.toDateString();
   }
 
   // Formatar data para exibição (DD/MM/AAAA)
