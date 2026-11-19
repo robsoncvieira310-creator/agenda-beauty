@@ -308,8 +308,9 @@ window.ModalManager = class ModalManager extends LifecycleContract {
       this.preencherCampoAutocomplete(profissionalSelect, data.profissional_id, this.profissionaisCache);
       
       document.getElementById('status').value = data.status || 'agendado';
-      document.getElementById('inicio').value = data.inicio || '';
-      document.getElementById('fim').value = data.fim || '';
+      // CORREÇÃO: service retorna data_inicio/data_fim (não inicio/fim como bloqueios)
+      document.getElementById('inicio').value = data.data_inicio || data.inicio || '';
+      document.getElementById('fim').value = data.data_fim || data.fim || '';
       document.getElementById('observacoes').value = data.observacoes || '';
       
       console.log('✅ Formulário preenchido com nomes:', {
